@@ -36,6 +36,10 @@ patterns! {
     OFF = whole(r"\W*(?:turn yourself off|shut yourself (?:down|off)|switch yourself off|turn off yourself)(?: please)?\W*");
     BYE = whole(&format!(r"\W*(?:good ?bye|bye|bye bye|exit|quit|stop listening)(?:\W+(?:{CALL}|for now))?\W*"));
     ENOUGH = whole(r"\W*(?:never ?mind|that'?s all|stop|stop talking|be quiet|shush|wait|hold on|okay stop|enough)\W*");
+    // "Turn on the camera", "switch hand control off please". Opening the Camera app is something else, and Claude's.
+    CAMERA = whole(&format!(
+        r"{ASK}(?:(?:turn|switch|put)\W+(?:(?P<a>on|off|of)\W+{EYE}|{EYE}\W+(?:back )?(?P<b>on|off|of))|(?P<c>start|enable|activate|stop|disable)\W+{EYE}|{EYE}\W+(?P<d>on|off))(?:\W+(?:again|now|please|for me))*\W*"
+    ));
     SENTENCE = re(r#"[.!?…]+["')]*\s+|\n+"#);
     CLAUSE = re(r"(?<=.{12})[,;:]\s|\s[–—]\s");
     YES = re(r"\A\W*yes\b");
@@ -72,6 +76,7 @@ const HEARD: [(&str, &str); 4] = [
     ("fable", r"fables?|fabel|favel"),
 ];
 const AFTER: &str = r"(?:\W*\d+|\W+(?:five|point|two|model|please|now|again|instead|for now))*(?:\W+(?:and|then)\W+(?P<rest>.+?))?\W*";
+const EYE: &str = r"(?:(?:the|your|my|a)\W+)?(?:web\W?cam(?:era)?|camera|cam|(?:hand|gesture)s?\W?(?:control|tracking|mouse)s?|gestures)";
 const ASK: &str = r"\W*(?:(?:please|can you|could you|will you|would you|okay|now|let'?s|i want you to|i want to|i'?d like you to)\W+)*";
 fn model() -> String {
     format!("(?:(?P<name>{})|(?:default|normal|usual) model)", HEARD.map(|h| h.1).join("|"))
@@ -127,6 +132,13 @@ pub fn sentence_end(text: &str) -> Option<usize> {
 /// Where the first clause of a long sentence ends.
 pub fn clause_end(text: &str) -> Option<usize> {
     CLAUSE.find(text).ok().flatten().map(|m| m.end())
+}
+
+/// Switch the camera, and with it the control by hand, on or off.
+pub fn camera_command(text: &str) -> Option<bool> {
+    let m = CAMERA.captures(text).ok().flatten()?;
+    let word = ["a", "b", "c", "d"].iter().find_map(|n| m.name(n))?.as_str().to_lowercase();
+    Some(matches!(word.as_str(), "on" | "start" | "enable" | "activate"))
 }
 
 #[derive(Debug, PartialEq)]
@@ -193,6 +205,17 @@ pub fn sentences(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_on_and_off() {
+        let on = ["Turn on the camera.", "turn the camera on please", "Can you switch on hand control?", "Camera on.", "Start gesture control.",
+                  "Okay, turn your webcam back on now."];
+        let off = ["Turn off the camera.", "Turn the camera off.", "Please switch hand tracking off.", "Stop hand control.", "camera off", "Turn of the camera."];
+        let other = ["Open the camera.", "Turn off the lights.", "Turn on the camera and take a picture.", "Turn yourself off.", "What camera do I have?"];
+        on.iter().for_each(|t| assert_eq!(camera_command(t), Some(true), "{t}"));
+        off.iter().for_each(|t| assert_eq!(camera_command(t), Some(false), "{t}"));
+        other.iter().for_each(|t| assert_eq!(camera_command(t), None, "{t}"));
+    }
 
     /// Every phrase in the fixture was first put to the Python version; the answers must be the same.
     #[test]

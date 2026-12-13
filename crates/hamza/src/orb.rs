@@ -1,7 +1,8 @@
 //! The orb: a small picture on the screen of what Hamza is doing, with the words it is hearing.
 //!
-//! It stays on top of other windows. A click on it switches Hamza off or on. It never takes the keyboard, and it is
+//! It stays on top of other windows. A click on it opens a menu to switch Hamza and the camera off or on. It is
 //! left out of screenshots.
+use crate::eye::Sight;
 use anyhow::{Context, Result, bail};
 use fontdue::{Font, FontSettings};
 use std::f32::consts::{PI, TAU};
@@ -37,6 +38,9 @@ pub struct View {
     pub text: String,
     pub left: f64,
     pub level: f64,
+    pub sight: Sight,
+    /// Shown instead of the state's own words.
+    pub note: &'static str,
 }
 
 type Colour = [f32; 3];
@@ -145,7 +149,7 @@ pub struct Painter {
     loud: f32,
     one: Colour,
     two: Colour,
-    panel: Option<((State, String, bool), Option<Image>)>,
+    panel: Option<((State, String, bool, &'static str), Option<Image>)>,
 }
 fn ease(from: &mut Colour, to: Colour, by: f32) {
     for k in 0..3 {
@@ -190,6 +194,12 @@ impl Painter {
         let (turn_x, turn_y) = ((s * 0.7).cos(), (s * 0.7).sin());
         let ring_on = v.state == State::Listening && v.left < 1.0;
         let sign_on = pointed || v.state == State::Off; // a power sign: this is a switch
+        let badge: Option<Colour> = match v.sight {
+            Sight::Off => None,
+            Sight::Looking => Some([236.0, 236.0, 240.0]),
+            Sight::Following => Some([70.0, 220.0, 120.0]),
+            Sight::Fist => Some([255.0, 196.0, 40.0]),
+        };
         let (thick, big) = (1.6 * self.scale / half, 0.30 * size);
         let line = |away: f32| ((thick - away) / soft + 0.5).clamp(0.0, 1.0);
 
@@ -227,6 +237,16 @@ impl Painter {
                 let sign = circle.max(bar);
                 colour = colour.map(|v| v * (1.0 - sign) + 255.0 * sign);
             }
+            if let Some(badge) = badge {
+                let away = (x - 0.46).hypot(y - 0.46);
+                let cover = |r: f32| ((r - away) / soft + 0.5).clamp(0.0, 1.0);
+                let (rim, inner) = (cover(0.17), cover(0.12));
+                colour = [0, 1, 2].map(|k| {
+                    let c = colour[k] + ([22.0, 23.0, 28.0][k] - colour[k]) * rim;
+                    c + (badge[k] - c) * inner
+                });
+                alpha = alpha.max(rim);
+            }
             *p = [colour[0], colour[1], colour[2], alpha];
         }
         im
@@ -234,7 +254,7 @@ impl Painter {
 
     /// The label and the newest words, on a dark panel.
     fn words(&mut self, v: &View, pointed: bool) -> Option<Image> {
-        let key = (v.state, v.text.clone(), pointed);
+        let key = (v.state, v.text.clone(), pointed, v.note);
         if self.panel.as_ref().is_none_or(|(k, _)| *k != key) {
             self.panel = Some((key, self.draw_words(v, pointed)));
         }
@@ -243,10 +263,10 @@ impl Painter {
     fn draw_words(&self, v: &View, pointed: bool) -> Option<Image> {
         let (look, s) = (v.state.look(), self.scale);
         let label = match (pointed, v.state) {
+            _ if !v.note.is_empty() => v.note,
             (false, _) => look.label,
-            (true, State::Off) => "Click to turn on",
-            (true, State::Asleep) => "Say \"Hamza\", or click to turn off",
-            (true, _) => "Click to turn off",
+            (true, State::Asleep) => "Say \"Hamza\", or click for options",
+            (true, _) => "Click for options",
         };
         if label.is_empty() {
             return None;

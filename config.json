@@ -13,5 +13,7 @@
   "interruptible": true,
   "wake_word": true,
   "follow_up_seconds": 45,
-  "orb": "bottom-right"
+  "orb": "bottom-right",
+  "camera": null,
+  "hand_speed": 1.0
 }

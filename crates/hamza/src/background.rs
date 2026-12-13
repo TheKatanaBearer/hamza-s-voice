@@ -66,20 +66,41 @@ impl Switch {
     pub fn toggle_orb(&self) {
         self.shown.fetch_xor(true, Relaxed);
     }
+    /// Not listening, whether the user switched it off or the microphone closed by itself.
+    pub fn resting(&self) -> bool {
+        self.is_off() || self.status.view().state == State::Off
+    }
     /// Switch everything off, or on again. Also wakes a microphone that had closed by itself.
     pub fn toggle(&self) {
-        let on = self.is_off() || self.status.view().state == State::Off;
+        let on = self.resting();
         self.off.store(!on, Relaxed);
+        if !on {
+            self.status.eye.switch(false); // off means that nothing listens and nothing watches
+        }
         self.status.switched(on);
         *self.changed.0.lock().unwrap() = true;
         self.changed.1.notify_all();
+    }
+    pub fn camera_on(&self) -> bool {
+        self.status.eye.is_on()
+    }
+    /// Hands and voice go together, so switching the camera on also switches Hamza on.
+    pub fn toggle_camera(&self) {
+        let on = !self.camera_on();
+        if on && self.resting() {
+            self.toggle();
+        } else if on {
+            self.status.switched(true); // listen at once
+        }
+        self.status.eye.switch(on);
     }
     fn wait(&self) {
         let changed = self.changed.0.lock().unwrap();
         *self.changed.1.wait_timeout_while(changed, Duration::from_millis(700), |c| !*c).unwrap().0 = false;
     }
     pub fn view(&self) -> View {
-        if self.is_off() { View::default() } else { self.status.view() }
+        let v = if self.is_off() { View::default() } else { self.status.view() };
+        View { sight: self.status.eye.sight(), note: self.status.eye.note(), ..v }
     }
 }
 
@@ -108,7 +129,9 @@ pub fn supervise(status: &Status, switch: &Switch, tray: Option<&Tray>) {
     loop {
         let wanted = voice.wanted();
         let tired = || on_battery() && idle_seconds().min(now() - status.last_heard()) > 900.0;
-        let want = wanted.is_some() && !switch.is_off() && !(tray.is_some() && (locked() || tired()));
+        let away = locked() || (tray.is_some() && tired());
+        status.eye.pause(away);
+        let want = wanted.is_some() && !switch.is_off() && !(tray.is_some() && away);
         if voice.active() && wanted.as_ref().is_some_and(|w| voice.outdated(w)) {
             voice.shut(); // earphones came or went
         }

@@ -1,4 +1,4 @@
-//! Builds Hamza, puts it in bin/, and downloads the speech models. Safe to run again.
+//! Builds Hamza, puts it in bin/, and downloads the speech and hand models. Safe to run again.
 //!
 //! ```text
 //! cargo run --release -p setup
@@ -15,6 +15,12 @@ const RECOGNITION: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/downlo
 const PARAKEET: &str = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8";
 // always this version of the voice, whatever is published later
 const VOICE: &str = "https://huggingface.co/Supertone/supertonic-3/resolve/724fb5abbf5502583fb520898d45929e62f02c0b";
+
+// always these versions of the hand models
+const HANDS: [&str; 2] = [
+    "palm_detection_mediapipe/resolve/233e619dcea1759bf6de707b9b904fe30881ea55/palm_detection_mediapipe_2023feb.onnx",
+    "handpose_estimation_mediapipe/resolve/4b2a0b446e5cf2f11fb6b2c7251091c035d2c1f7/handpose_estimation_mediapipe_2023feb.onnx",
+];
 
 fn run(program: impl AsRef<OsStr>, args: &[&OsStr], at: &Path) -> Result<()> {
     let name = program.as_ref().to_string_lossy().into_owned();
@@ -69,6 +75,10 @@ fn main() -> Result<()> {
     let files = onnx.iter().map(|f| format!("onnx/{f}")).chain(styles.iter().map(|s| format!("voice_styles/{s}.json")));
     for f in files.chain(["LICENSE".into()]) {
         download(&format!("{VOICE}/{f}"), &models.join("supertonic").join(&f))?;
+    }
+    for f in HANDS {
+        let name = f.rsplit('/').next().context("no name")?;
+        download(&format!("https://huggingface.co/opencv/{f}"), &models.join("hands").join(name))?;
     }
     println!("ready. Turn Hamza on with hamza.cmd");
     Ok(())

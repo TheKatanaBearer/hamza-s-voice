@@ -12,9 +12,14 @@ pub mod assistant;
 pub mod audio;
 pub mod background;
 pub mod bench;
+pub mod camera;
 pub mod claude;
+pub mod eye;
+pub mod hands;
 pub mod jobs;
+pub mod menu;
 pub mod orb;
+pub mod pointer;
 pub mod text;
 pub mod tray;
 pub mod tts;
@@ -96,6 +101,7 @@ fn converse(args: &[String]) -> Result<()> {
         print(&format!("ready {}", chrono::Local::now().format("%H:%M:%S")));
     }
     let done = a.run();
+    eye::let_go();
     if let Some(t) = tray {
         t.remove();
     }
@@ -106,21 +112,33 @@ fn converse(args: &[String]) -> Result<()> {
 fn show(status: &Arc<Status>, place: Option<String>, with_tray: bool) -> Result<(Arc<Switch>, Option<Arc<Tray>>)> {
     dpi_aware();
     let switch = Switch::new(status.clone(), place.is_some());
-    let tray = if with_tray { Some(Arc::new(Tray::new(switch.clone(), || std::process::exit(0))?)) } else { None };
+    let tray = if with_tray { Some(Arc::new(Tray::new(switch.clone(), quit)?)) } else { None };
     let (s, shown) = (switch.clone(), switch.clone());
     std::thread::spawn(move || {
         let view = || shown.orb_shown().then(|| shown.view());
-        if let Err(e) = orb::run(&place.unwrap_or("bottom-right".into()), view, move || s.toggle()) {
+        if let Err(e) = orb::run(&place.unwrap_or("bottom-right".into()), view, move || menu::open(&s)) {
             print(&format!("   (orb problem: {e:#})"));
         }
     });
     let s = switch.clone();
     std::thread::spawn(move || background::log_phases(&s));
+    let (st, cfg) = (status.clone(), Config::load()?);
+    std::thread::spawn(move || {
+        eye::run(st.eye.clone(), cfg, || {
+            if let Some(v) = &st.voice {
+                v.say("I can't get a picture from the camera, so I turned it off.");
+            }
+        })
+    });
     let (status, s, icon) = (status.clone(), switch.clone(), tray.clone());
     std::thread::spawn(move || background::supervise(&status, &s, icon.as_deref()));
     Ok((switch, tray))
 }
 
+fn quit() {
+    eye::let_go();
+    std::process::exit(0);
+}
 fn dpi_aware() {
     use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
     unsafe {

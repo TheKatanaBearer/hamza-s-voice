@@ -60,6 +60,13 @@ pub struct Config {
     pub follow_up_seconds: f64,
     #[serde(default = "corner")]
     pub orb: serde_json::Value,
+    #[serde(default)]
+    pub camera: Option<String>,
+    #[serde(default = "one")]
+    pub hand_speed: f32,
+}
+fn one() -> f32 {
+    1.0
 }
 fn auto() -> String {
     "auto".into()

@@ -1,6 +1,7 @@
 //! The conversation. Claude's words are spoken sentence by sentence while it is still writing, and the user can
 //! interrupt at any time. This is also the only code that can approve a risky action.
 use crate::claude::Claude;
+use crate::eye::Eye;
 use crate::orb::{State, View};
 use crate::text::*;
 use crate::voice::{Room, Voice};
@@ -21,6 +22,7 @@ pub struct Status {
     text_mode: bool,
     background: bool,
     pub voice: Option<Arc<Voice>>,
+    pub eye: Arc<Eye>,
     inbox: Sender<Event>,
     now: Mutex<Now>,
 }
@@ -86,7 +88,7 @@ impl Status {
         let (time, partial) = (now(), v.partial());
         let n = self.now.lock().unwrap();
         let awake = self.always_on() || n.doing.is_some() || time < n.awake_until;
-        let view = |state, text: &str, left, level| View { state, text: text.into(), left, level };
+        let view = |state, text: &str, left, level| View { state, text: text.into(), left, level, ..Default::default() };
         if v.user_talking() && (awake || v.started.get() < n.awake_until || called(&partial)) {
             return view(State::Hearing, &partial, 0.0, v.mic_level.get());
         }
@@ -171,6 +173,7 @@ impl Assistant {
             text_mode: mode.text,
             background: mode.background,
             voice,
+            eye: Default::default(),
             inbox: send.clone(),
             now: Mutex::new(Now { last_heard: now(), ..Default::default() }),
         });
@@ -490,6 +493,19 @@ impl Assistant {
         Ok((true, rest))
     }
 
+    // ---- the camera ----
+    fn camera(&self, on: bool) {
+        let eye = &self.status.eye;
+        self.say(match (on, eye.is_on()) {
+            _ if !eye.is_ready() => "The camera only works when you're talking to me, not typing.",
+            (true, true) => "It's already on. Show me an open hand.",
+            (true, false) => "Okay, camera's coming on. Show me an open hand.",
+            (false, true) => "Okay, camera's off.",
+            (false, false) => "It's already off.",
+        });
+        eye.switch(on && eye.is_ready());
+    }
+
     // ---- the conversation ----
     /// Back to waiting for the name, with a fresh session ready so the next answer is quick.
     fn rest(&mut self) {
@@ -578,6 +594,11 @@ impl Assistant {
                 self.rest();
                 continue;
             } else if is_enough(&request) {
+                continue;
+            } else if let Some(on) = camera_command(&request) {
+                self.camera(on);
+                text = self.wait_quiet();
+                self.status.stay_awake();
                 continue;
             }
             text = self.answer(&request).unwrap_or_else(|e| {

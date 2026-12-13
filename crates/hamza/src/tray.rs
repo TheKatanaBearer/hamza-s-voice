@@ -55,6 +55,7 @@ const UPDATE: u32 = WM_APP + 2;
 const TOGGLE: usize = 1;
 const SHOW_ORB: usize = 2;
 const QUIT: usize = 3;
+const CAMERA: usize = 4;
 
 struct Inside {
     switch: Arc<Switch>,
@@ -90,6 +91,7 @@ fn menu(h: HWND, me: &Inside) -> Result<()> {
         let m = CreatePopupMenu()?;
         let tick = |on| if on { MF_STRING | MF_CHECKED } else { MF_STRING };
         AppendMenuW(m, tick(me.switch.is_off()), TOGGLE, w!("Microphone off"))?;
+        AppendMenuW(m, tick(me.switch.camera_on()), CAMERA, w!("Camera on (control by hand)"))?;
         AppendMenuW(m, tick(me.switch.orb_shown()), SHOW_ORB, w!("Show orb"))?;
         AppendMenuW(m, MF_STRING, QUIT, w!("Quit Hamza"))?;
         SetMenuDefaultItem(m, TOGGLE as u32, 0)?;
@@ -100,6 +102,7 @@ fn menu(h: HWND, me: &Inside) -> Result<()> {
         let _ = DestroyMenu(m);
         match chosen.0 as usize {
             TOGGLE => me.switch.toggle(),
+            CAMERA => me.switch.toggle_camera(),
             SHOW_ORB => me.switch.toggle_orb(),
             QUIT => {
                 notify(h, NIM_DELETE);

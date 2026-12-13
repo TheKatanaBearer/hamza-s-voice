@@ -9,8 +9,10 @@
 //! hamza bench talk [LINES]       a made-up person has a conversation with the real assistant
 //! hamza bench screen             the real orb (bottom left) and tray icon for some seconds, switched off and on by clicks
 //! hamza bench orb FOLDER         pictures of the orb in every state
+//! hamza bench hands [FILE.mp4]   the hands in a video, or from the real camera for ten seconds; the mouse is left alone
 //! ```
 use crate::assistant::{Assistant, Mode};
+use crate::eye::Sight;
 use crate::orb::{Painter, State, View};
 use crate::tts::{OUT_RATE, Synth, VOICES, resample};
 use crate::voice::{MIC_RATE, Room, Voice, read_wav};
@@ -232,10 +234,10 @@ fn orb(folder: &str) -> Result<()> {
                  tomorrow in the afternoon, because I want to go for a walk with everybody";
     let mut sheet: Vec<u8> = vec![];
     let (mut w, mut h) = (0, 0);
-    for state in states {
+    for (state, sight) in states.into_iter().zip([Sight::Off, Sight::Looking, Sight::Following, Sight::Fist].into_iter().cycle()) {
         let mut p = Painter::new(1.25, false)?;
         let text = if state == State::Hearing { words } else { "What's the weather?" };
-        let v = View { state, text: text.into(), left: 0.6, level: 0.08 };
+        let v = View { state, text: text.into(), left: 0.6, level: 0.08, sight, ..Default::default() };
         let mut im = p.frame(&v, 0.0, false);
         for k in 1..60 {
             im = p.frame(&v, k as f32 / 24.0, false);
@@ -289,7 +291,24 @@ fn screen() -> Result<()> {
         println!("clicked: off {}, state {:?}, microphone open {}", switch.is_off(), switch.view().state, v.active());
         Ok(())
     };
-    for _ in 0..2 {
+    // choose the first thing the orb's menu offers, then close the menu without choosing
+    for keys in [&[0x28, 0x0D][..], &[0x28, 0x0D], &[0x1B]] {
+        std::thread::spawn(move || unsafe {
+            pause(1.0);
+            let mut menu = None;
+            while let Ok(m) = FindWindowExW(None, menu, w!("#32768"), None) {
+                menu = Some(m);
+                let mut owner = 0;
+                GetWindowThreadProcessId(m, Some(&mut owner));
+                if owner == std::process::id() {
+                    for &k in keys {
+                        let _ = PostMessageW(Some(m), WM_KEYDOWN, WPARAM(k), LPARAM(0));
+                    }
+                    return;
+                }
+            }
+            println!("no menu");
+        });
         click(w!("HamzaOrb"), WM_LBUTTONUP, 0)?;
     }
     for _ in 0..2 {
@@ -303,6 +322,48 @@ fn screen() -> Result<()> {
     Ok(())
 }
 
+fn hands(file: Option<&String>) -> Result<()> {
+    use crate::camera::{self, Camera, Frame};
+    let cfg = Config::load()?;
+    let mut finder = crate::hands::Finder::new()?;
+    let mut camera = match file {
+        Some(f) => Camera::file(f.as_ref())?,
+        None => {
+            println!("cameras: {}", camera::names()?.join(", "));
+            Camera::open(cfg.camera.as_deref())?
+        }
+    };
+    println!("{}, {:?}", camera.name, camera.size());
+    // on a made-up screen
+    let picture = (camera.size().0 as f32, camera.size().1 as f32);
+    let mut at = (640.0, 360.0);
+    let mut pointer = crate::pointer::Pointer::new((1280.0, 720.0), picture, cfg.hand_speed, at);
+    let (began, mut f, mut n, mut busy, mut slowest) = (Instant::now(), Frame::default(), 0, 0.0, 0f64);
+    while (file.is_some() || began.elapsed().as_secs() < 10) && camera.read(&mut f)? {
+        let t = Instant::now();
+        let found = finder.look(&f)?;
+        let took = t.elapsed().as_secs_f64() * 1000.0;
+        (n, busy, slowest) = (n + 1, busy + took, slowest.max(took));
+        let time = if file.is_some() { 1000.0 + n as f64 / 30.0 } else { now() };
+        for act in pointer.step(&found, at, time) {
+            match act {
+                crate::pointer::Act::Move(x, y) => at = (x, y),
+                a => println!("{n:4}  {a:?} at {:.0} {:.0}", at.0, at.1),
+            }
+        }
+        if n % 5 == 0 {
+            let light = f.pixels.iter().map(|p| p[1] as u64).sum::<u64>() / f.pixels.len() as u64;
+            let show = |h: &crate::hands::Hand| {
+                format!("{} at {:.2} {:.2}, open {:.2} {:.2}", if h.right { "right" } else { "left" }, h.x, h.y, h.open, h.most)
+            };
+            println!("{n:4}  light {light:3}  cursor {:4.0} {:3.0}  {}", at.0, at.1, found.iter().map(show).collect::<Vec<_>>().join("  |  "));
+        }
+    }
+    let rate = n as f64 / began.elapsed().as_secs_f64();
+    println!("{n} pictures, {rate:.0} a second; finding hands took {:.0} ms each, {slowest:.0} at most", busy / n.max(1) as f64);
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     match args.first().map_or("", |s| s) {
         "stt" => stt(&args[1..]),
@@ -313,6 +374,7 @@ pub fn run(args: &[String]) -> Result<()> {
         "talk" => talk(&args[1..]),
         "screen" => screen(),
         "orb" => orb(args.get(1).map_or(".", |s| s)),
-        _ => bail!("usage: hamza bench stt FILE.wav ... | tts [VOICE] | near | hear FILE.wav | devices | talk [LINES] | screen | orb FOLDER"),
+        "hands" => hands(args.get(1)),
+        _ => bail!("usage: hamza bench stt FILE.wav ... | tts [VOICE] | near | hear FILE.wav | devices | talk [LINES] | screen | orb FOLDER | hands [FILE.mp4]"),
     }
 }

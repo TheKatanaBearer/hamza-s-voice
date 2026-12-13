@@ -60,14 +60,18 @@ fn environment() -> Result<&'static Environment> {
     });
     ONE.as_ref().map_err(|e| anyhow!("{e}"))
 }
-fn session(env: &Environment, file: &str) -> Result<Session> {
-    let problem = |e: String| anyhow!("{file}: {e}");
-    Session::builder(env)
+/// A neural network that runs on this many processor cores.
+pub fn load_model(path: &Path, cores: usize) -> Result<Session> {
+    let problem = |e: String| anyhow!("{}: {e}", path.file_name().unwrap_or_default().to_string_lossy());
+    Session::builder(environment()?)
         .map_err(|e| problem(e.to_string()))?
-        .with_intra_threads(4)
+        .with_intra_threads(cores)
         .map_err(|e| problem(e.to_string()))?
-        .commit_from_file(models().join("supertonic/onnx").join(file))
+        .commit_from_file(path)
         .map_err(|e| problem(e.to_string()))
+}
+fn session(file: &str) -> Result<Session> {
+    load_model(&models().join("supertonic/onnx").join(file), 4)
 }
 fn floats(a: &Array) -> Result<ort::value::DynValue> {
     Ok(Tensor::from_array((a.0.clone(), a.1.clone()))?.into_dyn())
@@ -91,17 +95,16 @@ pub struct Synth {
 
 impl Synth {
     pub fn new(cfg: &Config) -> Result<Synth> {
-        let env = environment()?;
         let dir = models().join("supertonic/onnx");
         let j: Value = serde_json::from_slice(&std::fs::read(dir.join("tts.json")).context("the voice is not downloaded")?)?;
         let n = |a: &str, b: &str| j[a][b].as_u64().map(|n| n as usize).with_context(|| format!("tts.json has no {a}.{b}"));
         let factor = n("ttl", "chunk_compress_factor")?;
         Ok(Synth {
             characters: serde_json::from_slice(&std::fs::read(dir.join("unicode_indexer.json"))?)?,
-            durations: session(env, "duration_predictor.onnx")?,
-            encoder: session(env, "text_encoder.onnx")?,
-            estimator: session(env, "vector_estimator.onnx")?,
-            vocoder: session(env, "vocoder.onnx")?,
+            durations: session("duration_predictor.onnx")?,
+            encoder: session("text_encoder.onnx")?,
+            estimator: session("vector_estimator.onnx")?,
+            vocoder: session("vocoder.onnx")?,
             rate: n("ae", "sample_rate")?,
             chunk: n("ae", "base_chunk_size")? * factor,
             channels: n("ttl", "latent_dim")? * factor,
