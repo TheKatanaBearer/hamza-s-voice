@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(powershell -NoProfile -File tools/apps.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/input.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/screen.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/files.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/browser.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/system.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/media.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/clip.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/remind.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/schedule.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/code.ps1:*)",
+      "Bash(powershell -NoProfile -File tools/memory.ps1:*)",
+      "Read",
+      "Edit(/workspace/**)",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Read(//**/*recovery-codes*)",
+      "Read(//**/.credentials.json)",
+      "Read(//**/.ssh/**)",
+      "Read(//**/.aws/**)",
+      "Read(//**/*.pfx)",
+      "Read(//**/*.kdbx)"
+    ]
+  }
+}

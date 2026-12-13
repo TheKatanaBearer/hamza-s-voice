@@ -1,0 +1,8 @@
+/target/
+/models/
+/state/
+/bin/
+/.venv/
+__pycache__/
+# personal files: screenshots, reports, recordings
+/workspace/

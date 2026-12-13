@@ -1,0 +1,17 @@
+{
+  "model": "sonnet",
+  "effort": "low",
+  "voice": "M5",
+  "speech_speed": 1.05,
+  "voice_quality": 5,
+  "listen_on": "laptop",
+  "mic": null,
+  "mic_sensitivity": 0.5,
+  "noise_suppression": true,
+  "noise_margin": 2.5,
+  "pause_seconds": 0.5,
+  "interruptible": true,
+  "wake_word": true,
+  "follow_up_seconds": 45,
+  "orb": "bottom-right"
+}
