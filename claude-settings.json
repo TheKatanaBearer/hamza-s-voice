@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bin/tools.exe apps:*)",
+      "Bash(bin/tools.exe input:*)",
+      "Bash(bin/tools.exe screen:*)",
+      "Bash(bin/tools.exe files:*)",
+      "Bash(bin/tools.exe browser:*)",
+      "Bash(bin/tools.exe system:*)",
+      "Bash(bin/tools.exe media:*)",
+      "Bash(bin/tools.exe clip:*)",
+      "Bash(bin/tools.exe remind:*)",
+      "Bash(bin/tools.exe schedule:*)",
+      "Bash(bin/tools.exe code:*)",
+      "Bash(bin/tools.exe memory:*)",
+      "Read",
+      "Edit(/workspace/**)",
+      "WebSearch",
+      "WebFetch"
+    ],
+    "deny": [
+      "Read(//**/*recovery-codes*)",
+      "Read(//**/.credentials.json)",
+      "Read(//**/.ssh/**)",
+      "Read(//**/.aws/**)",
+      "Read(//**/*.pfx)",
+      "Read(//**/*.kdbx)"
+    ]
+  }
+}
