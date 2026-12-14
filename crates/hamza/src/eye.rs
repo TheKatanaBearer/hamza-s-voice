@@ -186,6 +186,11 @@ fn perform(act: Act, screen: &Screen) -> Result<()> {
             let_go();
             Ok(())
         }
+        Act::Scroll(by) => {
+            let mut wheel = input(0, 0, MOUSEEVENTF_WHEEL);
+            wheel.Anonymous.mi.mouseData = by as u32;
+            mouse(&[wheel])
+        }
         Act::RightClick => mouse(&[button(MOUSEEVENTF_RIGHTDOWN), button(MOUSEEVENTF_RIGHTUP)]),
     }
 }

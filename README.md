@@ -45,9 +45,10 @@ Click the orb and choose "Turn camera on", or say "Hamza, turn on the camera". H
 - Your hand moves the cursor. Moving slowly is for aiming; a quick movement goes further.
 - Close your right hand into a fist for a left click. It is held while your hand is closed, so a fist that moves drags. Two quick fists are a double click.
 - Close your left hand into a fist for a right click. While both hands are up, the right one moves the cursor; the left one moves it when it is alone.
-- There is no scrolling by hand. The real mouse keeps working, and goes first.
+- Point with the index finger of your right hand, the other fingers closed, and move it up or down to scroll what is under the cursor. Up scrolls up, and a quick movement scrolls further. To scroll on, bend the finger, bring your hand back and point again. Open your hand to move the cursor and click again.
+- The real mouse keeps working, and goes first.
 
-The dot on the orb: white = the camera is on and looking for an open hand, green = following your hand, yellow = it sees a fist, no dot = the camera is off. A hand does nothing until it has been open for a moment, so resting your chin on it does not click.
+The dot on the orb: white = the camera is on and looking for an open hand, green = following your hand or scrolling, yellow = it sees a fist, no dot = the camera is off. Except for scrolling, a hand does nothing until it has been open for a moment, so resting your chin on it does not click.
 
 "Turn off the camera", the orb's menu or the tray menu switches it off. It also closes when you turn Hamza off and while the PC is locked. Pictures are looked at in memory on this PC: they are never saved, sent anywhere or shown to Claude. `bin\hamza.exe bench hands` shows what it sees for ten seconds without touching the mouse.
 

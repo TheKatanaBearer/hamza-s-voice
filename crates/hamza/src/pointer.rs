@@ -1,5 +1,5 @@
 //! From hands to the mouse. An open hand moves the cursor; the right hand closing is the left button, held for as long as
-//! the hand is closed, and the left hand closing is a right click. Nothing here touches Windows, so it can be tested.
+//! the hand is closed, and the left hand closing is a right click. The right index finger alone scrolls. Nothing here touches Windows, so it can be tested.
 use crate::hands::Hand;
 use std::collections::VecDeque;
 
@@ -11,6 +11,8 @@ pub enum Act {
     Press,
     Release,
     RightClick,
+    /// Turn the wheel: 120 is one notch, and above zero is up.
+    Scroll(i32),
 }
 
 /// All four fingers below this: a fist.
@@ -31,6 +33,18 @@ const DRAG: f32 = 0.045;
 const SETTLE: f64 = 0.2;
 /// At normal speed the cursor crosses the screen while the hand crosses this much of the picture.
 const REACH: f32 = 0.5;
+/// Pointing: the index finger above the first, the other three below the second.
+const POINTS: (f32, f32) = (1.5, 1.35);
+/// Once it scrolls, a finger that bends a little still points.
+const STILL_POINTS: (f32, f32) = (1.4, 1.45);
+/// The finger must point this long before it scrolls: in a hand that closes, the index finger may be the last to bend.
+const POINT_AFTER: f64 = 0.2;
+/// The tip of a finger held still moves about this much, in heights of the picture.
+const SLACK: f32 = 0.01;
+/// How far the wheel turns while a slow finger crosses the height of the picture.
+const WHEEL: f32 = 3600.0;
+/// The wheel is turned at least this much at a time.
+const TURN: f32 = 20.0;
 
 /// Steadies a slow hand without making a quick one lag (the "one euro" filter).
 #[derive(Default)]
@@ -66,6 +80,19 @@ struct Side {
     settled_at: f64,
     at: Point,
     target: Point,
+    /// When the index finger was first seen alone.
+    pointing_since: Option<f64>,
+    scroll: Option<Scroll>,
+    /// It has scrolled, and must open before it does anything else.
+    scrolled: bool,
+}
+
+struct Scroll {
+    steady: Steady,
+    /// Where the finger is, give or take `SLACK`.
+    tip: f32,
+    /// What the wheel has yet to turn.
+    owed: f32,
 }
 
 pub struct Pointer {
@@ -101,9 +128,9 @@ impl Pointer {
             pressed: false,
         }
     }
-    /// Is a hand moving the cursor?
+    /// Is a hand moving the cursor, or scrolling?
     pub fn following(&self) -> bool {
-        self.steering.is_some()
+        self.steering.is_some() || self.sides[0].scroll.is_some()
     }
     pub fn fist(&self) -> bool {
         self.sides.iter().any(|s| s.ready && s.fist)
@@ -140,8 +167,8 @@ impl Pointer {
                 None => {}
             }
         }
-        // the right hand moves the cursor, or the left one when it is alone
-        let steering = (0..2).find(|&n| self.sides[n].ready);
+        // the right hand moves the cursor, or the left one when it is alone; what is being scrolled is under the cursor
+        let steering = (0..2).find(|&n| self.sides[n].ready).filter(|_| !self.sides[0].scrolled);
         if self.steering != steering {
             self.steering = steering; // `one` keeps the target of both, so the cursor does not jump
             self.path.clear();
@@ -162,11 +189,16 @@ impl Pointer {
         let side = &mut self.sides[n];
         let before = std::mem::replace(&mut side.target, target);
 
+        if n == 0 && self.scroll(h, dt, t, acts) {
+            return;
+        }
+        let side = &mut self.sides[n];
         if !side.ready {
             if h.open < CLOSING {
                 side.open_since = None;
             } else if t - *side.open_since.get_or_insert(t) >= READY_AFTER {
                 side.ready = true;
+                side.scrolled = false;
             }
             return;
         }
@@ -175,7 +207,7 @@ impl Pointer {
         } else {
             side.closing_since.get_or_insert(t);
         }
-        if !side.fist && h.most < FIST {
+        if !side.fist && h.most() < FIST {
             side.fist = true;
             side.made_at = Some(at);
             side.settled_at = t + SETTLE;
@@ -214,6 +246,41 @@ impl Pointer {
         }
     }
 
+    /// The wheel follows the tip of the right index finger: up is up. Bending the finger lets go, so that it can be
+    /// brought back and scroll on. Is it scrolling?
+    fn scroll(&mut self, h: &Hand, dt: f32, t: f64, acts: &mut Vec<Act>) -> bool {
+        let side = &mut self.sides[0];
+        let (index, others) = if side.scroll.is_some() { STILL_POINTS } else { POINTS };
+        if h.index < index || h.others > others {
+            side.pointing_since = None;
+            side.scroll = None;
+            return false;
+        }
+        if t - *side.pointing_since.get_or_insert(t) < POINT_AFTER {
+            return false;
+        }
+        let s = side.scroll.get_or_insert_with(|| Scroll { steady: Steady::default(), tip: h.tip, owed: 0.0 });
+        let tip = s.steady.next((0.0, h.tip), dt).1;
+        let up = s.tip - tip;
+        let up = up - up.clamp(-SLACK, SLACK);
+        s.tip -= up;
+        // a quick finger scrolls further, so that bringing it back slowly does not undo everything
+        let quick = ((up.abs() / dt - 0.4) / 1.0).clamp(0.0, 1.0);
+        s.owed += up * WHEEL * (1.0 + 2.0 * quick);
+        if s.owed.abs() >= TURN {
+            acts.push(Act::Scroll(s.owed as i32));
+            s.owed = s.owed.fract();
+        }
+        // from here on a fist is a bent finger and not a click, until the hand has been open
+        side.scrolled = true;
+        side.ready = false;
+        side.open_since = None;
+        side.closing_since = None;
+        side.fist = false;
+        self.release(acts);
+        true
+    }
+
     /// A slow hand moves the cursor less, for aiming. What that leaves behind is made up in quick movements, so the
     /// cursor stays about where the hand is.
     fn travel(&mut self, from: Point, to: Point, dt: f32, acts: &mut Vec<Act>) {
@@ -242,6 +309,11 @@ impl Pointer {
 mod tests {
     use super::*;
 
+    /// A hand with its fingers stretched alike.
+    fn hand(right: bool, x: f32, y: f32, open: f32) -> Hand {
+        Hand { right, x, y, open, index: open + 0.1, others: open, tip: y - 0.2 }
+    }
+
     /// Plays hands at 30 pictures a second, and moves a made-up cursor.
     struct Desk {
         p: Pointer,
@@ -268,11 +340,21 @@ mod tests {
             for k in 1..=pictures {
                 let by = k as f32 / pictures as f32;
                 let (x, y) = (from.0 + (to.0 - from.0) * by, from.1 + (to.1 - from.1) * by);
-                self.show(&[Hand { right, x, y, open, most: open + 0.1 }]);
+                self.show(&[hand(right, x, y, open)]);
             }
         }
         fn still(&mut self, right: bool, open: f32, at: Point, pictures: usize) {
             self.hand(right, open, at, at, pictures);
+        }
+        /// The index finger alone, its tip going up or down.
+        fn point(&mut self, right: bool, from: f32, to: f32, pictures: usize) {
+            for k in 1..=pictures {
+                let tip = from + (to - from) * k as f32 / pictures as f32;
+                self.show(&[Hand { right, x: 0.62, y: tip + 0.2, open: 1.05, index: 1.8, others: 1.0, tip }]);
+            }
+        }
+        fn turned(&self) -> i32 {
+            self.acts.iter().map(|a| if let Act::Scroll(by) = a { *by } else { 0 }).sum()
         }
         fn nothing(&mut self, pictures: usize) {
             (0..pictures).for_each(|_| self.show(&[]));
@@ -308,8 +390,8 @@ mod tests {
     fn a_left_fist_clicks_where_the_right_hand_points() {
         let mut d = Desk::new();
         let both = |d: &mut Desk, open: f32, n: usize| {
-            let right = Hand { right: true, x: 0.7, y: 0.5, open: 1.75, most: 1.85 };
-            (0..n).for_each(|_| d.show(&[Hand { right: false, x: 0.3, y: 0.6, open, most: open }, right]));
+            let right = hand(true, 0.7, 0.5, 1.75);
+            (0..n).for_each(|_| d.show(&[hand(false, 0.3, 0.6, open), right]));
         };
         both(&mut d, 1.75, 20);
         let aimed = d.cursor;
@@ -342,7 +424,70 @@ mod tests {
     fn pointing_is_not_a_fist() {
         let mut d = Desk::new();
         d.still(true, 1.75, MIDDLE, 15);
-        (0..30).for_each(|_| d.show(&[Hand { right: true, x: 0.62, y: 0.5, open: 1.05, most: 1.8 }]));
+        d.point(true, 0.3, 0.3, 30);
+        assert!(d.acts.is_empty());
+    }
+    #[test]
+    fn a_pointing_finger_scrolls_and_leaves_the_cursor_alone() {
+        for opened_first in [true, false] {
+            let mut d = Desk::new();
+            if opened_first {
+                d.still(true, 1.75, MIDDLE, 15);
+            }
+            let cursor = d.cursor;
+            d.point(true, 0.5, 0.5, 10);
+            assert_eq!(d.turned(), 0);
+            d.point(true, 0.5, 0.3, 30);
+            let up = d.turned();
+            assert!((500..1000).contains(&up), "{up}");
+            d.point(true, 0.3, 0.5, 30);
+            assert!(d.turned().abs() < 150, "{}", d.turned());
+            d.point(true, 0.5, 0.7, 30);
+            assert!(d.turned() < -500, "{}", d.turned());
+            assert_eq!(d.cursor, cursor);
+            assert!(d.p.following());
+        }
+    }
+    #[test]
+    fn a_trembling_finger_does_not_scroll() {
+        let mut d = Desk::new();
+        for k in 0..60 {
+            let y = 0.4 + if k % 2 == 0 { 0.006 } else { -0.006 };
+            d.point(true, y, y, 1);
+        }
+        assert!(d.acts.is_empty(), "{:?}", d.acts);
+    }
+    #[test]
+    fn bending_the_finger_lets_go_without_a_click() {
+        let mut d = Desk::new();
+        d.still(true, 1.75, MIDDLE, 15);
+        d.point(true, 0.5, 0.5, 10);
+        d.point(true, 0.5, 0.3, 15);
+        let up = d.turned();
+        d.hand(true, 0.8, MIDDLE, (0.62, 0.7), 15);
+        assert_eq!(d.turned(), up);
+        d.point(true, 0.5, 0.5, 10);
+        d.point(true, 0.5, 0.3, 15);
+        assert!(d.turned() > up + 400);
+        assert!(d.acts.iter().all(|a| matches!(a, Act::Scroll(_))), "{:?}", d.acts);
+        // an open hand has the mouse back
+        d.acts.clear();
+        d.still(true, 1.75, MIDDLE, 15);
+        d.still(true, 0.8, MIDDLE, 5);
+        assert_eq!(d.acts, [Act::Press]);
+    }
+    #[test]
+    fn pointing_out_of_a_fist_lets_go_of_the_button() {
+        let mut d = Desk::new();
+        d.still(true, 1.75, MIDDLE, 15);
+        d.still(true, 0.8, MIDDLE, 5);
+        d.point(true, 0.5, 0.5, 15);
+        assert_eq!(d.acts, [Act::Press, Act::Release]);
+    }
+    #[test]
+    fn the_left_index_finger_does_not_scroll() {
+        let mut d = Desk::new();
+        d.point(false, 0.6, 0.3, 30);
         assert!(d.acts.is_empty());
     }
     #[test]

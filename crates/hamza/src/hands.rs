@@ -23,8 +23,18 @@ pub struct Hand {
     pub y: f32,
     /// How far the four fingers are stretched on average: about 0.8 in a fist, 1.75 in an open hand.
     pub open: f32,
-    /// The same for the finger that is stretched the most, so that pointing is not taken for a fist.
-    pub most: f32,
+    /// The same for the index finger alone.
+    pub index: f32,
+    /// The same for the one of the other three that is stretched the most.
+    pub others: f32,
+    /// How far down the picture the tip of the index finger is, from 0 to 1.
+    pub tip: f32,
+}
+impl Hand {
+    /// The finger that is stretched the most, so that pointing is not taken for a fist.
+    pub fn most(&self) -> f32 {
+        self.index.max(self.others)
+    }
 }
 
 /// A turned square in the picture, in pixels. At angle 0 the fingers point up.
@@ -88,7 +98,9 @@ struct Joints {
     right: f32,
     middle: (f32, f32),
     open: f32,
-    most: f32,
+    index: f32,
+    others: f32,
+    tip: f32,
 }
 
 pub struct Finder {
@@ -156,7 +168,15 @@ impl Finder {
         if self.followed.iter().any(same) {
             return; // both drifted onto one hand
         }
-        let hand = Hand { right: right > 0.5, x: j.middle.0 / f.w as f32, y: j.middle.1 / f.h as f32, open: j.open, most: j.most };
+        let hand = Hand {
+            right: right > 0.5,
+            x: j.middle.0 / f.w as f32,
+            y: j.middle.1 / f.h as f32,
+            open: j.open,
+            index: j.index,
+            others: j.others,
+            tip: j.tip / f.h as f32,
+        };
         self.followed.push(Followed { square: j.square, right, hand });
     }
 
@@ -216,8 +236,9 @@ impl Finder {
 
         let away = |i: usize| (0..3).map(|k| (real[i * 3 + k] - real[k]).powi(2)).sum::<f32>().sqrt();
         // fingertip against knuckle, seen from the wrist; the thumb goes a different way in everybody's fist
-        let open = [(8, 5), (12, 9), (16, 13), (20, 17)].map(|(tip, knuckle)| away(tip) / away(knuckle).max(1e-4));
-        let (open, most) = (open.iter().sum::<f32>() / 4.0, open.iter().fold(0.0, |m: f32, x| m.max(*x)));
+        let fingers = [(8, 5), (12, 9), (16, 13), (20, 17)].map(|(tip, knuckle)| away(tip) / away(knuckle).max(1e-4));
+        let open = fingers.iter().sum::<f32>() / 4.0;
+        let (index, others) = (fingers[0], fingers[1].max(fingers[2]).max(fingers[3]));
 
         let half = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
         let angle = turned(p[0], half(half(p[6], p[14]), p[10]));
@@ -231,6 +252,6 @@ impl Finder {
         let side = (high.0 - low.0).max(high.1 - low.1);
         let (x, y) = ((low.0 + high.0) / 2.0, (low.1 + high.1) / 2.0 - 0.1 * (high.1 - low.1));
         let square = Square { x: x * cos - y * sin, y: x * sin + y * cos, size: 2.0 * side, angle };
-        Ok(Joints { square, sure, right, middle, open, most })
+        Ok(Joints { square, sure, right, middle, open, index, others, tip: p[8].1 })
     }
 }

@@ -354,7 +354,7 @@ fn hands(file: Option<&String>) -> Result<()> {
         if n % 5 == 0 {
             let light = f.pixels.iter().map(|p| p[1] as u64).sum::<u64>() / f.pixels.len() as u64;
             let show = |h: &crate::hands::Hand| {
-                format!("{} at {:.2} {:.2}, open {:.2} {:.2}", if h.right { "right" } else { "left" }, h.x, h.y, h.open, h.most)
+                format!("{} at {:.2} {:.2}, open {:.2}, index {:.2} others {:.2} tip {:.2}", if h.right { "right" } else { "left" }, h.x, h.y, h.open, h.index, h.others, h.tip)
             };
             println!("{n:4}  light {light:3}  cursor {:4.0} {:3.0}  {}", at.0, at.1, found.iter().map(show).collect::<Vec<_>>().join("  |  "));
         }
